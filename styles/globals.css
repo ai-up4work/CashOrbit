@@ -443,3 +443,14 @@ body{word-spacing:.08em}
   .plist{max-height:420px}
 }
 @media (min-width:900px){#phone::before{display:none!important}}
+/* sign-in and loading on wide screens: a centred card, not a stretched page */
+@media (min-width:900px){
+  #phone.lightmode #scr{left:0;padding:0 24px}
+  .authwrap{align-items:center;padding:40px 24px}
+  .authwrap>*{width:100%;max-width:440px}
+  .authwrap .logocard{max-width:340px}
+  .authwrap::before{width:420px;height:420px;right:-160px;top:-120px}
+  .authwrap::after{width:300px;height:300px;left:-140px;bottom:30px}
+  .authform{padding:26px 24px 22px}
+  .authbox{max-width:520px;margin:0 auto}
+}
