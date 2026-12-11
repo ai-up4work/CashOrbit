@@ -39,8 +39,9 @@ In development the "N" badge is hidden; for the best test run `npm run build && 
 Tap the sparkle button in the header and type or say a command, for example:
 `Lent 50k to Ravi, due next Friday`, `Suhail Nana paid back 20000`, `Transfer 100000 from cash to Commercial Bank`, `What is overdue?`
 
-- Add `GROQ_API_KEY` to `.env.local` (and Vercel). Optional `GROQ_MODEL` (default `llama-3.3-70b-versatile`).
+- Add `GROQ_API_KEY` to `.env.local` (and Vercel). Optional `GROQ_MODEL` (default `openai/gpt-oss-120b`).
 - It is light: no SDK, one request to Groq's tool-calling API from `app/api/command/route.ts`. The tool list is in `lib/commands.ts`.
+- It looks things up in your real database before answering (fuzzy name search, open loans, balances), so "settled with suhail nana" finds Suhail Nana even with typos, and works out what is open.
 - Groq only proposes actions. You see each one ("Will do: ...") and tap **Confirm** before anything is saved. Deleting also needs that confirm.
 - Only signed-in users can call the route, so your Groq key stays private. Amounts like `50k` and `1.5 lakh` are understood.
 - To add a new command, add a tool in `lib/commands.ts` and a case in `components/CommandSheet.tsx`.

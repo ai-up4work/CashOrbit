@@ -285,3 +285,11 @@ html,body{overscroll-behavior-y:none;-webkit-text-size-adjust:100%}
 .actc{margin-top:10px;padding:11px 13px;border-radius:14px;background:rgba(120,196,206,.14);border:1px solid rgba(120,196,206,.35);font-size:14px;animation:rise .35s var(--ease) both}
 .actc b{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--aqua);margin-bottom:2px}
 .actc.bad{background:rgba(255,84,104,.12);border-color:rgba(255,84,104,.4)}.actc.bad b{color:var(--over)}
+
+.chat{max-height:46dvh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px 0}
+.bub{max-width:88%;padding:9px 12px;border-radius:16px;font-size:14px;line-height:1.35;white-space:pre-line;animation:rise .3s var(--ease) both}
+.bub.user{align-self:flex-end;background:linear-gradient(135deg,#8e52d8,#6b3fc0);border-bottom-right-radius:5px}
+.bub.assistant{align-self:flex-start;background:rgba(255,255,255,.1);border:1px solid var(--edge);border-bottom-left-radius:5px}
+.typing{display:flex;gap:4px;padding:12px 14px}.typing i{width:6px;height:6px;border-radius:50%;background:var(--ink2);animation:pop .9s ease-in-out infinite alternate}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+.actc.warn{background:rgba(255,180,84,.12);border-color:rgba(255,180,84,.45)}.actc.warn b{color:var(--out)}
+.actc .wline{margin-top:5px;font-size:12.5px;color:var(--out)}

@@ -4,13 +4,18 @@ import { useEffect, useRef, useState } from 'react';
 import { useData } from '@/contexts/data';
 import { useUI } from '@/contexts/ui';
 import { fmt, rs, todayStr, dd } from '@/lib/format';
+import { fuzzyFind } from '@/lib/fuzzy';
 import { desc } from '@/lib/model';
 import { getSupabase } from '@/lib/supabase';
 import type { Account, Cat, Person } from '@/types';
 import { Icon } from './ui';
 
 interface Action { tool: string; args: Record<string, unknown> }
-interface Plan { label: string; error?: string; run: () => Promise<boolean> }
+interface Plan { label: string; error?: string; warns?: string[]; run: () => Promise<boolean> }
+interface Msg { role: 'user' | 'assistant'; content: string }
+
+// The conversation survives closing the sheet by accident. It is cleared after Confirm or "New".
+let THREAD: Msg[] = [];
 
 const EXAMPLES = ['Lent 50k to Ravi, due next Friday', 'Suhail Nana paid back 20000 to cash', 'What is overdue?', 'Transfer 100000 from cash to Commercial Bank'];
 
@@ -19,8 +24,13 @@ export default function CommandSheet() {
   const { closeSheet, toast } = useUI();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [reply, setReply] = useState('');
+  const [msgs, setMsgsState] = useState<Msg[]>(THREAD);
+  const setMsgs = (m: Msg[]) => { THREAD = m; setMsgsState(m); };
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [shown, setShown] = useState('');
+  const [looked, setLooked] = useState<string[]>([]);
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [msgs, plans, busy]);
   const [err, setErr] = useState('');
   const [listening, setListening] = useState(false);
   const rec = useRef<{ stop: () => void } | null>(null);
@@ -34,16 +44,6 @@ export default function CommandSheet() {
   const today = todayStr();
   const cash = d.accounts.find((a) => a.kind === 'cash');
 
-  const context = () => ({
-    today,
-    flow: d.viewFlow?.name,
-    accounts: m.accounts.map((a) => ({ name: a.name, balance: m.bal[a.id] })),
-    people: d.people.map((p) => p.name),
-    totals: { inAccounts: m.totalAcc, owedToMe: m.recv, iOwe: m.pay, net: m.net, overdueCount: m.overN },
-    open: m.tx.filter((x) => ((x.kind === 'out' && x.cat !== 'Spent') || x.kind === 'borrow') && x.left > 0).map((x) => ({ id: x.id, type: x.kind === 'out' ? 'lent' : 'borrowed', person: m.name(x.pid), left: x.left, due: x.due_date, overdue: x.over })),
-    recent: m.tx.slice(-8).map((x) => ({ id: x.id, kind: x.kind, person: m.name(x.pid), amount: x.amount, date: x.tx_date })),
-  });
-
   // ---------- turning a proposed action into something we can show and run ----------
   const S = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   const N = (v: unknown) => Number(v);
@@ -51,20 +51,22 @@ export default function CommandSheet() {
   const findAccount = (name: string, fallback: Account | undefined | null): Account | undefined | null => {
     if (!name) return fallback;
     const q = name.toLowerCase();
+    if (q === 'none' || q === 'no account') return null;
     if (q === 'cash' || q === 'cash in hand') return cash;
     return d.accounts.find((a) => a.name.toLowerCase() === q) ?? d.accounts.find((a) => a.name.toLowerCase().includes(q) || q.includes(a.name.toLowerCase()));
   };
   const findPerson = (name: string): Person | undefined => {
-    const q = name.toLowerCase();
-    const exact = d.people.find((p) => p.name.toLowerCase() === q);
-    if (exact) return exact;
-    const like = d.people.filter((p) => p.name.toLowerCase().includes(q) || q.includes(p.name.toLowerCase()));
-    return like.length === 1 ? like[0] : undefined;
+    const hits = fuzzyFind(name, d.people, (p) => p.name, 0.75);
+    return hits.length && (hits.length === 1 || hits[0].score - hits[1].score > 0.08) ? hits[0].item : undefined;
   };
   const who = (name: string) => findPerson(name)?.name ?? name;
   const bad = (label: string, error: string): Plan => ({ label, error, run: async () => false });
 
-  const plan = (a: Action): Plan => {
+  const warn = (p: Plan, ...w: (string | false | undefined)[]): Plan => ({ ...p, warns: [...(p.warns ?? []), ...(w.filter(Boolean) as string[])] });
+  const isNew = (name: string) => !findPerson(name);
+  const short = (acc: Account | null | undefined, amt: number) => (acc && m.bal[acc.id] < amt ? `${acc.name} only has ${rs(m.bal[acc.id])}, so it would go negative.` : false);
+
+  const plan0 = (a: Action): Plan => {
     const g = a.args;
     const amount = N(g.amount);
     const person = S(g.person);
@@ -87,14 +89,15 @@ export default function CommandSheet() {
         if (!acc) return bad(title, `No account called "${S(g.account)}".`);
         const cat = (['Lent', 'Deposit', 'Investment', 'Spent'].includes(S(g.category)) ? S(g.category) : 'Lent') as Cat;
         const due = cat !== 'Spent' && /^\d{4}-\d\d-\d\d$/.test(S(g.due_date)) ? S(g.due_date) : null;
+        if (cat !== 'Spent' && !due && g.no_deadline !== true) return bad(title, 'I still need a due date, or "no deadline".');
         const inc = S(g.income_name) || m.tx.find((x) => x.kind === 'income')?.income_name || null;
-        return { label: `${cat === 'Spent' ? 'Spent' : cat} ${rs(amount)} ${cat === 'Spent' ? 'on' : 'to'} ${who(person)} from ${acc.name}${due ? `, due ${dd(due)}` : ''}`, run: async () => { const pid = await d.ensurePerson(person); return !!pid && !!(await d.saveTx({ kind: 'out', amount, tx_date: date, person_id: pid, cat, due_date: due, income_name: inc, account_id: acc.id, note })); } };
+        return { label: `${cat} ${rs(amount)} ${cat === 'Spent' ? 'on' : 'to'} ${who(person)} from ${acc.name}, ${dd(date)}${cat === 'Spent' ? '' : due ? `, due back ${dd(due)}` : ', no deadline'}`, run: async () => { const pid = await d.ensurePerson(person); return !!pid && !!(await d.saveTx({ kind: 'out', amount, tx_date: date, person_id: pid, cat, due_date: due, income_name: inc, account_id: acc.id, note })); } };
       }
       case 'record_return':
       case 'repay': {
         const isRet = a.tool === 'record_return';
         const acc = findAccount(S(g.account), cash);
-        if (!acc) return bad(title, `No account called "${S(g.account)}".`);
+        if (acc === undefined || (isRet && !acc)) return bad(title, `No account called "${S(g.account)}".`);
         const p = findPerson(person);
         let open = m.tx.filter((x) => (isRet ? x.kind === 'out' && x.cat !== 'Spent' : x.kind === 'borrow') && x.left > 0 && p && x.pid === p.id);
         const eid = S(g.entry_id);
@@ -105,15 +108,16 @@ export default function CommandSheet() {
         const parts = open.map((x, i) => { const take = i === open.length - 1 ? rest : Math.min(x.left, rest); rest -= take; return { x, take }; }).filter((q) => q.take > 0);
         const over = amount - open.reduce((sum, x) => sum + x.left, 0);
         return {
-          label: `${isRet ? `${who(person)} returns` : `Pay back ${who(person)}`} ${rs(amount)} ${isRet ? 'into' : 'from'} ${acc.name}${parts.length > 1 ? ` (split over ${parts.length} entries)` : ''}${over > 0 ? `. Note: Rs ${fmt(over)} more than the amount open` : ''}`,
-          run: async () => { for (const q of parts) if (!(await d.saveTx({ kind: isRet ? 'return' : 'repay', amount: q.take, tx_date: date, ref_id: q.x.id, account_id: acc.id, note }))) return false; return true; },
+          label: `${isRet ? `${who(person)} returns` : `Pay back ${who(person)}`} ${rs(amount)} ${isRet ? 'into' : 'from'} ${acc ? acc.name : 'no account'}, ${dd(date)}${parts.length > 1 ? ` (split over ${parts.length} entries)` : ''}${over > 0 ? `. Note: Rs ${fmt(over)} more than the amount open` : ''}`,
+          run: async () => { for (const q of parts) if (!(await d.saveTx({ kind: isRet ? 'return' : 'repay', amount: q.take, tx_date: date, ref_id: q.x.id, account_id: acc?.id ?? null, note }))) return false; return true; },
         };
       }
       case 'borrow': {
         const acc = findAccount(S(g.account), null);
         if (acc === undefined) return bad(title, `No account called "${S(g.account)}".`);
         const due = /^\d{4}-\d\d-\d\d$/.test(S(g.due_date)) ? S(g.due_date) : null;
-        return { label: `Borrow ${rs(amount)} from ${who(person)}${acc ? ` into ${acc.name}` : ' (not into an account)'}${due ? `, pay back by ${dd(due)}` : ''}`, run: async () => { const pid = await d.ensurePerson(person); return !!pid && !!(await d.saveTx({ kind: 'borrow', amount, tx_date: date, person_id: pid, due_date: due, account_id: acc?.id ?? null, note })); } };
+        if (!due && g.no_deadline !== true) return bad(title, 'I still need a pay-back date, or "no deadline".');
+        return { label: `Borrow ${rs(amount)} from ${who(person)}${acc ? ` into ${acc.name}` : ' (not into an account)'}${due ? `, pay back by ${dd(due)}` : ', no deadline'}, ${dd(date)}`, run: async () => { const pid = await d.ensurePerson(person); return !!pid && !!(await d.saveTx({ kind: 'borrow', amount, tx_date: date, person_id: pid, due_date: due, account_id: acc?.id ?? null, note })); } };
       }
       case 'transfer': {
         const from = findAccount(S(g.from_account), undefined);
@@ -137,31 +141,67 @@ export default function CommandSheet() {
     return bad(title, 'I do not know how to do that yet.');
   };
 
-  // ---------- talk to Groq ----------
+  // Adds the safety checks that matter for money, whatever the model proposed.
+  const plan = (a: Action): Plan => {
+    const p = plan0(a);
+    if (p.error) return p;
+    const g = a.args;
+    const amount = N(g.amount);
+    const person = S(g.person);
+    const date = dateOf(g.date);
+    const acc = findAccount(S(g.account), cash);
+    const due = S(g.due_date);
+    const out = a.tool === 'give_out' || a.tool === 'repay';
+    return warn(
+      p,
+      ['add_income', 'give_out', 'borrow'].includes(a.tool) && person && isNew(person) && `"${person}" is not in your people yet. A new person will be created.`,
+      out && short(acc, amount),
+      a.tool === 'transfer' && short(findAccount(S(g.from_account), undefined), amount),
+      date !== today && `Dated ${dd(date)}, not today.`,
+      /^\d{4}-\d\d-\d\d$/.test(due) && due < date && 'The due date is before the entry date.',
+      amount >= 1000000 && 'This is a large amount. Check the zeros.',
+      a.tool === 'delete_entry' && 'Deleting cannot be undone.',
+    );
+  };
+
+  // ---------- talk to Groq (it only proposes; nothing is saved here) ----------
   const send = async (cmd = text) => {
     const t = cmd.trim();
     if (!t || busy) return;
     if (d.readOnly) return setErr('This flow is finished, so it is read-only.');
-    setBusy(true); setErr(''); setReply(''); setPlans([]);
+    const history = msgs;
+    setMsgs([...history, { role: 'user', content: t }]);
+    setText(''); setBusy(true); setErr(''); setPlans([]);
     try {
       const sb = getSupabase();
       const token = (await sb?.auth.getSession())?.data.session?.access_token;
-      const res = await fetch('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token ?? ''}` }, body: JSON.stringify({ text: t, context: context() }) });
+      const res = await fetch('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token ?? ''}` }, body: JSON.stringify({ text: t, today, history }) });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || 'Something went wrong.');
-      setReply(j.reply || '');
-      setPlans((j.actions as Action[]).map(plan));
-      if (!j.reply && !j.actions.length) setReply('I did not catch that. Try rephrasing.');
+      const ps = (j.actions as Action[]).map(plan);
+      setPlans(ps);
+      const said = j.reply || (ps.length ? 'Please check this before confirming.' : 'I did not catch that. Try rephrasing.');
+      // Remember what was proposed so follow-ups ("make it 60k") work, and say it is not saved yet.
+      const recap = ps.length ? `${said}\nProposed, NOT saved yet:\n${ps.map((p) => '- ' + (p.error ? `(cannot: ${p.error}) ` : '') + p.label).join('\n')}` : said;
+      setMsgs([...history, { role: 'user', content: t }, { role: 'assistant', content: recap, }]);
+      setShown(said);
+      setLooked(Array.isArray(j.looked) ? j.looked : []);
     } catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong.'); }
     setBusy(false);
   };
 
+  const fresh = () => { setLooked([]); setMsgs([]); setPlans([]); setShown(''); setErr(''); setText(''); };
+
+  // Only this function writes to the database, and only when you tap Confirm.
   const confirm = async () => {
     setBusy(true);
     let ok = 0;
-    for (const p of plans) { if (p.error) continue; if (await p.run()) ok++; else break; }
+    const todo = plans.filter((p) => !p.error);
+    for (const p of todo) { if (await p.run()) ok++; else break; }
     setBusy(false);
-    if (ok) { toast(ok === 1 ? 'Done' : `Done: ${ok} actions`); setPlans([]); setText(''); setReply(''); closeSheet(); } else setErr('Could not save. Nothing was changed.');
+    if (ok === todo.length && ok > 0) { toast(ok === 1 ? 'Saved' : `Saved ${ok} actions`); fresh(); closeSheet(); }
+    else if (ok > 0) setErr(`Saved ${ok} of ${todo.length}, then one failed. Check your entries before trying again.`);
+    else setErr('Could not save. Nothing was changed.');
   };
 
   const talk = () => {
@@ -171,33 +211,52 @@ export default function CommandSheet() {
     if (!R) return;
     const r = new R();
     r.lang = 'en-US'; r.interimResults = false;
-    r.onresult = (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => { const v = e.results[0][0].transcript; setText(v); void send(v); };
+    r.onresult = (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => { setText(e.results[0][0].transcript); };
     r.onend = () => setListening(false); r.onerror = () => setListening(false);
     rec.current = r; setListening(true); r.start();
   };
 
   const runnable = plans.filter((p) => !p.error).length;
+  const blocked = plans.some((p) => p.error);
+  const warned = plans.some((p) => p.warns?.length);
+  const last = msgs.length - 1;
   return (
     <>
-      <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="spark" /> Ask CashOrbit</h2>
-      <div className="muted" style={{ margin: '4px 0 10px' }}>Type or say a command. You confirm before anything changes.</div>
-      <div className="cmdrow">
-        <input className="tin" value={text} autoFocus onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="e.g. Lent 50k to Ravi" />
-        {canTalk && <button className={'ib ' + (listening ? 'live' : '')} onClick={talk} aria-label="Speak"><Icon name="mic" /></button>}
-        <button className="btn w sm" onClick={() => send()} disabled={busy || !text.trim()}>{busy ? '…' : 'Go'}</button>
-      </div>
-      {!plans.length && !reply && !busy && (
-        <div className="sw" style={{ marginTop: 10 }}>{EXAMPLES.map((x) => <button key={x} className="fc" onClick={() => { setText(x); void send(x); }}>{x}</button>)}</div>
+      <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="spark" /> Ask CashOrbit {msgs.length > 0 && <button className="link" style={{ marginLeft: 'auto', fontSize: 13 }} onClick={fresh}>New</button>}</h2>
+      <div className="muted" style={{ margin: '4px 0 10px' }}>Nothing is saved until you tap Confirm. I will ask if a detail is missing.</div>
+      {msgs.length === 0 && !busy && (
+        <div className="sw" style={{ marginBottom: 10 }}>{EXAMPLES.map((x) => <button key={x} className="fc" onClick={() => void send(x)}>{x}</button>)}</div>
       )}
-      {reply && <div className="glass" style={{ padding: 12, marginTop: 12, fontSize: 14 }}>{reply}</div>}
-      {plans.map((p, i) => (
-        <div key={i} className={'actc ' + (p.error ? 'bad' : '')}><b>{p.error ? 'Cannot do this' : 'Will do'}</b><div>{p.error ?? p.label}</div>{p.error && <div className="muted" style={{ fontSize: 12 }}>{p.label}</div>}</div>
-      ))}
-      <div className="err" role="alert">{err}</div>
-      <div className="btns">
-        <button className="btn" onClick={closeSheet}>Close</button>
-        {runnable > 0 && <button className="btn w" onClick={confirm} disabled={busy}>{busy ? 'Saving…' : runnable > 1 ? `Confirm ${runnable}` : 'Confirm'}</button>}
+      <div className="chat">
+        {msgs.map((m, i) => (
+          <div key={i} className={'bub ' + m.role}>{m.role === 'assistant' && i === last ? shown || m.content.split('\nProposed')[0] : m.role === 'assistant' ? m.content.split('\nProposed')[0] : m.content}</div>
+        ))}
+        {!busy && looked.length > 0 && <div className="muted" style={{ fontSize: 12 }}>Checked your data: {looked.join(' · ')}</div>}
+        {busy && <div className="bub assistant typing"><i /><i /><i /></div>}
+        {plans.map((p, i) => (
+          <div key={i} className={'actc ' + (p.error ? 'bad' : p.warns?.length ? 'warn' : '')}>
+            <b>{p.error ? 'Cannot do this' : 'Will do after you confirm'}</b>
+            <div>{p.error ?? p.label}</div>
+            {p.error && <div className="muted" style={{ fontSize: 12 }}>{p.label}</div>}
+            {p.warns?.map((w, k) => <div key={k} className="wline">Check: {w}</div>)}
+          </div>
+        ))}
+        <div ref={endRef} />
       </div>
+      <div className="err" role="alert">{err}</div>
+      {runnable > 0 && !blocked && (
+        <div className="btns">
+          <button className="btn" onClick={() => { setPlans([]); setMsgs([...msgs, { role: 'user', content: '(I cancelled that proposal.)' }]); }}>Cancel</button>
+          <button className="btn w" onClick={confirm} disabled={busy}>{busy ? 'Saving…' : warned ? 'Confirm anyway' : runnable > 1 ? `Confirm ${runnable}` : 'Confirm'}</button>
+        </div>
+      )}
+      {blocked && <div className="muted" style={{ marginTop: 8 }}>Tell me what to fix, for example the account name or date. Nothing was saved.</div>}
+      <div className="cmdrow" style={{ marginTop: 10 }}>
+        <input className="tin" value={text} autoFocus onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder={msgs.length ? 'Reply or correct something…' : 'e.g. Lent 50k to Ravi'} />
+        {canTalk && <button className={'ib ' + (listening ? 'live' : '')} onClick={talk} aria-label="Speak"><Icon name="mic" /></button>}
+        <button className="btn w sm" onClick={() => send()} disabled={busy || !text.trim()}>{busy ? '…' : 'Send'}</button>
+      </div>
+      <div className="btns" style={{ marginTop: 10 }}><button className="btn sm" onClick={closeSheet}>Close</button></div>
     </>
   );
 }
