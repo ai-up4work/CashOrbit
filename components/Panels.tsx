@@ -18,7 +18,7 @@ export function FlowPanel() {
   const { model: m, people } = useData();
   const [filter, setFilter] = useState<Filter>('all');
   return (
-    <section className="glass panel">
+    <section className="glass panel d-flow">
       <div className="phd">
         <h2>Money flow</h2>
         <div className="filt">{FILTERS.map(([k, l]) => <button key={k} className={'fc ' + (filter === k ? 'on' : '')} onClick={() => setFilter(k)}>{l}</button>)}</div>
@@ -33,11 +33,12 @@ export function FlowPanel() {
 }
 
 export function AccountsPanel() {
-  const { model: m, readOnly } = useData();
+  const { model: m, readOnly, flows, openFlow, importSeed, signOut, email } = useData();
   const { openSheet, toast } = useUI();
   const router = useRouter();
+  const closed = flows.filter((f) => f.status === 'closed').length;
   return (
-    <section className="glass panel">
+    <section className="glass panel d-acc">
       <div className="phd"><h2>Accounts</h2><b className="muted">Rs {fmt(m.totalAcc)}</b></div>
       <div className="acgrid">
         {m.accounts.map((a) => (
@@ -51,6 +52,15 @@ export function AccountsPanel() {
         <button className="btn sm" onClick={() => (readOnly ? toast('Read-only flow.') : openSheet(<AccountSheet />))}><Icon name="plus" /> Bank account</button>
         <button className="btn sm" onClick={() => (readOnly ? toast('Read-only flow.') : router.push('/new?kind=transfer'))}><Icon name="swap" /> Transfer</button>
       </div>
+      <div className="atools">
+        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>Flows &amp; data</div>
+        <div className="btns" style={{ marginTop: 0, flexWrap: 'wrap' }}>
+          <Link href="/flows" className="btn sm"><Icon name="arch" /> Finished flows ({closed})</Link>
+          <button className="btn sm" onClick={async () => { if (!openFlow) return; if (m.tx.length && !confirm('This flow already has entries. Add the spreadsheet data on top?')) return; if (await importSeed()) toast('Spreadsheet data loaded.'); }}>Load my spreadsheet data</button>
+          <button className="btn sm" onClick={signOut}>Sign out</button>
+        </div>
+        <div className="muted" style={{ marginTop: 8, fontSize: 12 }}>Signed in as {email}</div>
+      </div>
     </section>
   );
 }
@@ -59,7 +69,7 @@ export function PeoplePanel() {
   const { model: m, personById } = useData();
   const arr = Object.values(m.parties).sort((a, b) => b.left + b.owe - (a.left + a.owe));
   return (
-    <section className="glass panel">
+    <section className="glass panel d-ppl">
       <div className="phd"><h2>People</h2><span className="muted">{arr.length}</span></div>
       <div className="plist">
         {arr.map((p) => {
@@ -85,7 +95,7 @@ export function ToolsPanel() {
   const { openSheet, toast } = useUI();
   const closed = flows.filter((f) => f.status === 'closed').length;
   return (
-    <section className="glass panel">
+    <section className="glass panel d-tools">
       <div className="phd"><h2>Flows &amp; data</h2></div>
       <div className="btns" style={{ marginTop: 0, flexWrap: 'wrap' }}>
         <Link href="/flows" className="btn sm"><Icon name="arch" /> Finished flows ({closed})</Link>

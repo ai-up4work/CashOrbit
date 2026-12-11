@@ -414,15 +414,12 @@ html,body{overscroll-behavior-y:none;-webkit-text-size-adjust:100%}
 .acmini b{display:block;font-size:19px;margin-top:3px}
 .plist{max-height:340px;overflow-y:auto}
 @media (min-width:900px){
-  .dash{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(320px,1fr);gap:0 26px;align-items:start}
-  .dcl>h1{margin-top:0}
-  .dcr>.panel:first-child{margin-top:0}
 
   #scr>.dash{max-width:1500px}
   #scr>*,#scr>.apphead{max-width:1500px}
 }
 .panel .fgw svg{display:block;width:100%;height:auto;max-height:680px}
-@media (min-width:900px){.dcl>.sec:first-of-type{margin-top:26px}}
+
 
 body{word-spacing:.08em}
 @media (min-width:900px){
@@ -454,3 +451,26 @@ body{word-spacing:.08em}
   .authform{padding:26px 24px 22px}
   .authbox{max-width:520px;margin:0 auto}
 }
+
+/* ===== desktop dashboard: a row grid so panels on the same row share one height ===== */
+@media (min-width:900px){
+  .dash{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(340px,1fr);grid-template-areas:"greet greet" "hero acc" "flow ppl" "bills act";gap:20px 24px;align-items:stretch}
+  .greet{grid-area:greet}.d-hero{grid-area:hero;margin:0!important}.d-acc{grid-area:acc}.d-flow{grid-area:flow}.d-ppl{grid-area:ppl}.d-bills{grid-area:bills}.d-act{grid-area:act}.d-tools{grid-area:tools}
+  .dash>.panel{margin:0;display:flex;flex-direction:column;min-width:0}
+  .d-hero{align-content:center}
+  /* Accounts: fill the row beside the hero */
+  .d-acc .acgrid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));flex:1;align-content:start}
+  /* People matches the height of the flow graph beside it and scrolls inside */
+  .d-ppl{contain:size}
+  .d-ppl .plist{flex:1;min-height:0;max-height:none;overflow-y:auto}
+  .d-flow .fgw{flex:1;display:grid;place-items:center}
+  /* bills and activity as matching panels */
+  .d-bills,.d-act{background:var(--glass);border:1px solid var(--edge);border-radius:22px;padding:16px 18px;backdrop-filter:blur(8px);min-width:0;display:flex;flex-direction:column}
+  .d-bills .sec,.d-act .sec{margin:0 0 12px}
+  .d-bills .hs{grid-template-columns:repeat(auto-fill,minmax(250px,1fr));align-content:start}
+  .d-act .list{background:none;border:0;padding:0;backdrop-filter:none;border-radius:0;flex:1}
+  .d-tools .btns{margin-top:0}
+}
+
+.atools{margin-top:auto;padding-top:14px;border-top:1px solid var(--edge)}
+.panel .fgw svg{max-height:620px}
