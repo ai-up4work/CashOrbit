@@ -35,7 +35,9 @@ export default function CommandSheet() {
   const [shown, setShown] = useState('');
   const [looked, setLooked] = useState<string[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [msgs, plans, busy]);
+  const convRef = useRef<HTMLDivElement>(null);
+  // Scroll only the conversation itself. scrollIntoView would also scroll the app behind the drawer.
+  useEffect(() => { const c = convRef.current; if (c) c.scrollTop = c.scrollHeight; }, [msgs, plans, busy, shown]);
   const [err, setErr] = useState('');
   const [listening, setListening] = useState(false);
   const rec = useRef<{ stop: () => void } | null>(null);
@@ -277,7 +279,7 @@ export default function CommandSheet() {
         </div>
         <div className={'stat ' + orb}>{status}</div>
 
-        <div className="conv">
+        <div className="conv" ref={convRef}>
           {!chatting && (
             <div className="hello">
               <h3>{name ? `Hi ${name}.` : 'Hi.'} What should we do?</h3>

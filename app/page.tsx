@@ -8,11 +8,14 @@ import { Icon, PersonAvatar, SegBar, TxRow } from '@/components/ui';
 import { useData } from '@/contexts/data';
 import { dd, ds, fmt, relDue, rs } from '@/lib/format';
 import { useUI } from '@/contexts/ui';
+import { useDesktop } from '@/components/useDesktop';
+import { AccountsPanel, FlowPanel, PeoplePanel, ToolsPanel } from '@/components/Panels';
 
 export default function Home() {
   const { model: m, me, people, readOnly, viewFlow, setViewFlow, personById } = useData();
   const { openSheet, toast } = useUI();
   const router = useRouter();
+  const desk = useDesktop();
 
   const open = m.tx.filter((x) => ((x.kind === 'out' && x.cat !== 'Spent') || x.kind === 'borrow') && x.left > 0).sort((a, b) => (a.due_date || '9').localeCompare(b.due_date || '9'));
   const have = m.totalAcc + m.recv;
@@ -33,6 +36,8 @@ export default function Home() {
           <button className="btn w sm" onClick={() => setViewFlow(null)}>Back</button>
         </div>
       )}
+      <div className="dash">
+      <div className="dcl">
       <h1 style={{ fontSize: 20 }}>Hello, {me.name || 'there'}</h1>
       <div className="muted" style={{ marginTop: 2 }}>Manage your money flow here</div>
       <div className="glass hero" style={{ marginTop: 14 }}>
@@ -58,6 +63,7 @@ export default function Home() {
         </div>
       </div>
 
+      {desk && <FlowPanel />}
       <div className="sec"><h2>Open bills</h2><span className="muted">{open.length} open</span></div>
       {open.length ? (
         <div className="hs">
@@ -86,6 +92,10 @@ export default function Home() {
         <div className="muted">Nothing open. Everything is settled.</div>
       )}
 
+      </div>
+      <div className="dcr">
+      {desk && <AccountsPanel />}
+      {desk && <PeoplePanel />}
       <div className="sec">
         <h2>Recent activity</h2>
         <Link href="/list/all" className="ib sm" aria-label="All activity"><Icon name="sliders" /></Link>
@@ -93,6 +103,9 @@ export default function Home() {
       <div className="glass list">
         {rec.map((x) => <TxRow key={x.id} x={x} m={m} />)}
         {!rec.length && <div className="muted" style={{ padding: '14px 0' }}>No entries yet. Tap + to add one{people.length ? '' : ', or load your spreadsheet data from Accounts'}.</div>}
+      </div>
+      {desk && <ToolsPanel />}
+      </div>
       </div>
     </>
   );

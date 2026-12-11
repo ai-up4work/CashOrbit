@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   other: { 'mobile-web-app-capable': 'yes' },
   appleWebApp: { capable: true, title: 'CashOrbit', statusBarStyle: 'black-translucent' },
 };
-export const viewport: Viewport = { themeColor: '#0a1530', width: 'device-width', initialScale: 1, viewportFit: 'cover' };
+export const viewport: Viewport = { themeColor: '#061230', width: 'device-width', initialScale: 1, viewportFit: 'cover' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

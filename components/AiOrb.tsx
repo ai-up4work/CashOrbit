@@ -11,9 +11,9 @@ export type OrbState = 'idle' | 'listening' | 'thinking' | 'speaking';
  * voice feature can drive it (or add an audio level) without touching the drawing code.
  */
 const N = 150;
-const LAV = [181, 138, 232];
-const AQUA = [120, 196, 206];
-const PINK = [255, 150, 210];
+const LAV = [111, 177, 255];
+const AQUA = [79, 209, 232];
+const PINK = [160, 190, 255];
 
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 

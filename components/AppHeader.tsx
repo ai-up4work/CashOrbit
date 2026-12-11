@@ -9,7 +9,7 @@ import { ProfileSheet } from './Sheets';
 /** Logo, notifications and profile: shown at the top of every screen. */
 export default function AppHeader() {
   const { me, model: m } = useData();
-  const { openSheet, openAssistant } = useUI();
+  const { openSheet } = useUI();
   return (
     <header className="apphead">
       <Link href="/" className="brandlink" aria-label="CashOrbit home">
@@ -18,9 +18,6 @@ export default function AppHeader() {
         <span className="wm">Cash<b>Orbit</b></span>
       </Link>
       <span className="sp" />
-      <button className="ib" onClick={openAssistant} aria-label="Ask CashOrbit">
-        <Icon name="spark" />
-      </button>
       <Link href="/list/over" className="ib" aria-label="Overdue alerts">
         <Icon name="bell" />
         {m.overN ? <i className="bdot" /> : null}
