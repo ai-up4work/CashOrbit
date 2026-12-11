@@ -1,8 +1,9 @@
 // Minimal service worker: caches the app shell so the app opens offline.
 // Supabase API calls are never cached, so your money data is always live.
-const CACHE = 'cashorbit-v2';
+const CACHE = 'cashorbit-v3';
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon-192.png', '/brand/mark.png', '/brand/wordmark.png', '/brand/horizontal.png'])).then(() => self.skipWaiting()));
+  // Never let a slow or missing file block installation: cache each file on its own and ignore failures.
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(['/icon-192.png', '/brand/mark.png'].map((u) => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

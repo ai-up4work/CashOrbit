@@ -2,37 +2,14 @@
   "name": "CashOrbit",
   "short_name": "CashOrbit",
   "description": "Track income, loans, repayments and accounts as living flows of money.",
-  "start_url": "/?source=pwa",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#eaf3ff",
   "theme_color": "#061230",
   "categories": [
     "finance",
     "productivity"
-  ],
-  "shortcuts": [
-    {
-      "name": "Add entry",
-      "url": "/new",
-      "icons": [
-        {
-          "src": "/icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    },
-    {
-      "name": "Flow",
-      "url": "/flow",
-      "icons": [
-        {
-          "src": "/icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    }
   ],
   "icons": [
     {
@@ -54,9 +31,6 @@
       "purpose": "maskable"
     }
   ],
-  "id": "/?source=pwa",
-  "display_override": [
-    "standalone"
-  ],
+  "id": "/",
   "prefer_related_applications": false
 }
