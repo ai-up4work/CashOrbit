@@ -8,6 +8,7 @@ import { fuzzyFind } from '@/lib/fuzzy';
 import { desc } from '@/lib/model';
 import { getSupabase } from '@/lib/supabase';
 import type { Account, Cat, Person } from '@/types';
+import AiOrb, { type OrbState } from './AiOrb';
 import { Icon } from './ui';
 
 interface Action { tool: string; args: Record<string, unknown> }
@@ -21,7 +22,11 @@ const EXAMPLES = ['Lent 50k to Ravi, due next Friday', 'Suhail Nana paid back 20
 
 export default function CommandSheet() {
   const d = useData();
-  const { closeSheet, toast } = useUI();
+  const { assistant, closeAssistant, toast } = useUI();
+  const [full, setFull] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [phase, setPhase] = useState(0);
+  const drawer = useRef<HTMLDivElement>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [msgs, setMsgsState] = useState<Msg[]>(THREAD);
@@ -199,7 +204,7 @@ export default function CommandSheet() {
     const todo = plans.filter((p) => !p.error);
     for (const p of todo) { if (await p.run()) ok++; else break; }
     setBusy(false);
-    if (ok === todo.length && ok > 0) { toast(ok === 1 ? 'Saved' : `Saved ${ok} actions`); fresh(); closeSheet(); }
+    if (ok === todo.length && ok > 0) { toast(ok === 1 ? 'Saved' : `Saved ${ok} actions`); fresh(); closeAssistant(); }
     else if (ok > 0) setErr(`Saved ${ok} of ${todo.length}, then one failed. Check your entries before trying again.`);
     else setErr('Could not save. Nothing was changed.');
   };
@@ -211,54 +216,135 @@ export default function CommandSheet() {
     if (!R) return;
     const r = new R();
     r.lang = 'en-US'; r.interimResults = false;
-    r.onresult = (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => { setText(e.results[0][0].transcript); };
+    r.onresult = (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => { const v = e.results[0][0].transcript; setText(v); void send(v); };
     r.onend = () => setListening(false); r.onerror = () => setListening(false);
     rec.current = r; setListening(true); r.start();
+  };
+
+  // --- the look: orb state, thinking captions, drag to expand / close ---
+  const orb: OrbState = listening ? 'listening' : busy ? 'thinking' : typing ? 'speaking' : 'idle';
+  const PHASES = ['Reading your data…', 'Matching names…', 'Checking balances…', 'Working it out…'];
+  useEffect(() => {
+    if (!busy) return;
+    setPhase(0);
+    const id = setInterval(() => setPhase((p) => (p + 1) % PHASES.length), 1100);
+    return () => clearInterval(id);
+  }, [busy]);
+  useEffect(() => { if (!assistant) { setFull(false); rec.current?.stop(); } }, [assistant]);
+
+  const drag = useRef({ y: 0, on: false });
+  const down = (e: React.PointerEvent) => { drag.current = { y: e.clientY, on: true }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); drawer.current?.classList.add('drag'); };
+  const move = (e: React.PointerEvent) => {
+    if (!drag.current.on || !drawer.current) return;
+    const dy = e.clientY - drag.current.y;
+    if (dy > 0) drawer.current.style.transform = `translateY(${dy}px)`;
+  };
+  const up = (e: React.PointerEvent) => {
+    if (!drag.current.on || !drawer.current) return;
+    const dy = e.clientY - drag.current.y;
+    drag.current.on = false;
+    drawer.current.classList.remove('drag');
+    drawer.current.style.transform = '';
+    if (dy > 120) full ? setFull(false) : closeAssistant();
+    else if (dy < -60) setFull(true);
+    else if (Math.abs(dy) < 6) setFull(!full);
   };
 
   const runnable = plans.filter((p) => !p.error).length;
   const blocked = plans.some((p) => p.error);
   const warned = plans.some((p) => p.warns?.length);
   const last = msgs.length - 1;
+  const chatting = msgs.length > 0 || busy;
+  const status = listening ? 'Listening…' : busy ? PHASES[phase] : typing ? 'Replying…' : plans.length ? 'Waiting for your confirmation' : 'Ready';
+  const name = d.me.name || '';
+
   return (
-    <>
-      <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="spark" /> Ask CashOrbit {msgs.length > 0 && <button className="link" style={{ marginLeft: 'auto', fontSize: 13 }} onClick={fresh}>New</button>}</h2>
-      <div className="muted" style={{ margin: '4px 0 10px' }}>Nothing is saved until you tap Confirm. I will ask if a detail is missing.</div>
-      {msgs.length === 0 && !busy && (
-        <div className="sw" style={{ marginBottom: 10 }}>{EXAMPLES.map((x) => <button key={x} className="fc" onClick={() => void send(x)}>{x}</button>)}</div>
-      )}
-      <div className="chat">
-        {msgs.map((m, i) => (
-          <div key={i} className={'bub ' + m.role}>{m.role === 'assistant' && i === last ? shown || m.content.split('\nProposed')[0] : m.role === 'assistant' ? m.content.split('\nProposed')[0] : m.content}</div>
-        ))}
-        {!busy && looked.length > 0 && <div className="muted" style={{ fontSize: 12 }}>Checked your data: {looked.join(' · ')}</div>}
-        {busy && <div className="bub assistant typing"><i /><i /><i /></div>}
-        {plans.map((p, i) => (
-          <div key={i} className={'actc ' + (p.error ? 'bad' : p.warns?.length ? 'warn' : '')}>
-            <b>{p.error ? 'Cannot do this' : 'Will do after you confirm'}</b>
-            <div>{p.error ?? p.label}</div>
-            {p.error && <div className="muted" style={{ fontSize: 12 }}>{p.label}</div>}
-            {p.warns?.map((w, k) => <div key={k} className="wline">Check: {w}</div>)}
-          </div>
-        ))}
-        <div ref={endRef} />
-      </div>
-      <div className="err" role="alert">{err}</div>
-      {runnable > 0 && !blocked && (
-        <div className="btns">
-          <button className="btn" onClick={() => { setPlans([]); setMsgs([...msgs, { role: 'user', content: '(I cancelled that proposal.)' }]); }}>Cancel</button>
-          <button className="btn w" onClick={confirm} disabled={busy}>{busy ? 'Saving…' : warned ? 'Confirm anyway' : runnable > 1 ? `Confirm ${runnable}` : 'Confirm'}</button>
+    <div className={'aid ' + (assistant ? 'open' : '')} aria-hidden={!assistant}>
+      <div className="bk" onClick={closeAssistant} />
+      <div ref={drawer} className={'dr ' + (full ? 'full ' : '') + (chatting ? 'chatting ' : '') + orb} role="dialog" aria-label="CashOrbit assistant">
+        <div className="grip" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><i /></div>
+        <div className="drtop">
+          <span className="ttl"><Icon name="spark" /> CashOrbit AI</span>
+          <span className="sp" />
+          {msgs.length > 0 && <button className="link" onClick={fresh}>New</button>}
+          <button className="ib sm" onClick={() => setFull(!full)} aria-label={full ? 'Shrink' : 'Expand'}><Icon name={full ? 'down' : 'up'} /></button>
+          <button className="ib sm" onClick={closeAssistant} aria-label="Close"><Icon name="plus" className="x" /></button>
         </div>
-      )}
-      {blocked && <div className="muted" style={{ marginTop: 8 }}>Tell me what to fix, for example the account name or date. Nothing was saved.</div>}
-      <div className="cmdrow" style={{ marginTop: 10 }}>
-        <input className="tin" value={text} autoFocus onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder={msgs.length ? 'Reply or correct something…' : 'e.g. Lent 50k to Ravi'} />
-        {canTalk && <button className={'ib ' + (listening ? 'live' : '')} onClick={talk} aria-label="Speak"><Icon name="mic" /></button>}
-        <button className="btn w sm" onClick={() => send()} disabled={busy || !text.trim()}>{busy ? '…' : 'Send'}</button>
+
+        <div className="orbwrap">
+          <div className="halo" />
+          <AiOrb state={orb} />
+        </div>
+        <div className={'stat ' + orb}>{status}</div>
+
+        <div className="conv">
+          {!chatting && (
+            <div className="hello">
+              <h3>{name ? `Hi ${name}.` : 'Hi.'} What should we do?</h3>
+              <p className="muted">Nothing is saved until you tap Confirm. I will ask if a detail is missing.</p>
+              <div className="sw">{EXAMPLES.map((x) => <button key={x} className="fc" onClick={() => void send(x)}>{x}</button>)}</div>
+            </div>
+          )}
+          {msgs.map((m, i) => {
+            const body = m.role === 'assistant' ? m.content.split('\nProposed')[0] : m.content;
+            const newest = m.role === 'assistant' && i === last;
+            return (
+              <div key={i} className={'bub ' + m.role + (newest ? ' live' : '')}>
+                {newest ? <TypeLine key={body} text={shown || body} onTyping={setTyping} /> : body}
+              </div>
+            );
+          })}
+          {!busy && looked.length > 0 && <div className="looked">Checked your data: {looked.join(' · ')}</div>}
+          {plans.map((p, i) => (
+            <div key={i} className={'actc ' + (p.error ? 'bad' : p.warns?.length ? 'warn' : '')} style={{ animationDelay: `${i * 90}ms` }}>
+              <b>{p.error ? 'Cannot do this' : 'Will do after you confirm'}</b>
+              <div>{p.error ?? p.label}</div>
+              {p.error && <div className="muted" style={{ fontSize: 12 }}>{p.label}</div>}
+              {p.warns?.map((w, k) => <div key={k} className="wline">Check: {w}</div>)}
+            </div>
+          ))}
+          {blocked && <div className="muted" style={{ marginTop: 8 }}>Tell me what to fix, for example the account name or date. Nothing was saved.</div>}
+          <div className="err" role="alert">{err}</div>
+          <div ref={endRef} />
+        </div>
+
+        {runnable > 0 && !blocked && (
+          <div className="acts">
+            <button className="btn" onClick={() => { setPlans([]); setMsgs([...msgs, { role: 'user', content: '(I cancelled that proposal.)' }]); }}>Cancel</button>
+            <button className="btn w" onClick={confirm} disabled={busy}>{busy ? 'Saving…' : warned ? 'Confirm anyway' : runnable > 1 ? `Confirm ${runnable}` : 'Confirm'}</button>
+          </div>
+        )}
+
+        <div className="dock">
+          <input className="tin" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder={listening ? 'Listening…' : msgs.length ? 'Reply or correct something…' : 'Type a command or tap the mic'} />
+          {text.trim() ? (
+            <button className="mic send" onClick={() => send()} disabled={busy} aria-label="Send"><Icon name="send" /></button>
+          ) : (
+            <button className={'mic ' + (listening ? 'on' : '')} onClick={talk} disabled={!canTalk} aria-label={canTalk ? 'Speak' : 'Voice is not supported in this browser'}><Icon name="mic" /></button>
+          )}
+        </div>
       </div>
-      <div className="btns" style={{ marginTop: 10 }}><button className="btn sm" onClick={closeSheet}>Close</button></div>
-    </>
+    </div>
   );
+}
+
+/** Types the reply out like a live answer, then tells the orb it has finished. */
+function TypeLine({ text, onTyping }: { text: string; onTyping: (b: boolean) => void }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) { setN(text.length); return; }
+    setN(0);
+    onTyping(true);
+    let i = 0;
+    const id = setInterval(() => {
+      i += 2;
+      setN(i);
+      if (i >= text.length) { clearInterval(id); onTyping(false); }
+    }, 16);
+    return () => { clearInterval(id); onTyping(false); };
+  }, [text, onTyping]);
+  return <>{text.slice(0, n)}{n < text.length && <span className="caret" />}</>;
 }
 
 interface SR { lang: string; interimResults: boolean; start: () => void; stop: () => void; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void }

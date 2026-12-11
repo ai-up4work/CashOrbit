@@ -8,15 +8,19 @@ interface UI {
   toast: (message: string) => void;
   openSheet: (node: ReactNode) => void;
   closeSheet: () => void;
+  assistant: boolean;
+  openAssistant: () => void;
+  closeAssistant: () => void;
 }
 
-const Ctx = createContext<UI>({ sheet: null, msg: '', toast: () => {}, openSheet: () => {}, closeSheet: () => {} });
+const Ctx = createContext<UI>({ sheet: null, msg: '', toast: () => {}, openSheet: () => {}, closeSheet: () => {}, assistant: false, openAssistant: () => {}, closeAssistant: () => {} });
 export const useUI = () => useContext(Ctx);
 
 /** Toasts and the centred "sheet" used for forms such as profile, account and finish-flow. */
 export function UIProvider({ children }: { children: ReactNode }) {
   const [msg, setMsg] = useState('');
   const [sheet, setSheet] = useState<ReactNode>(null);
+  const [assistant, setAssistant] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const toast = useCallback((m: string) => {
@@ -26,14 +30,16 @@ export function UIProvider({ children }: { children: ReactNode }) {
   }, []);
   const openSheet = useCallback((n: ReactNode) => setSheet(n), []);
   const closeSheet = useCallback(() => setSheet(null), []);
+  const openAssistant = useCallback(() => setAssistant(true), []);
+  const closeAssistant = useCallback(() => setAssistant(false), []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSheet(null);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (setSheet(null), setAssistant(false));
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  return <Ctx.Provider value={{ sheet, msg, toast, openSheet, closeSheet }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ sheet, msg, toast, openSheet, closeSheet, assistant, openAssistant, closeAssistant }}>{children}</Ctx.Provider>;
 }
 
 /**

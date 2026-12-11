@@ -5,12 +5,11 @@ import { useData } from '@/contexts/data';
 import { useUI } from '@/contexts/ui';
 import { AvatarView, Icon } from './ui';
 import { ProfileSheet } from './Sheets';
-import CommandSheet from './CommandSheet';
 
 /** Logo, notifications and profile: shown at the top of every screen. */
 export default function AppHeader() {
   const { me, model: m } = useData();
-  const { openSheet } = useUI();
+  const { openSheet, openAssistant } = useUI();
   return (
     <header className="apphead">
       <Link href="/" className="brandlink" aria-label="CashOrbit home">
@@ -19,7 +18,7 @@ export default function AppHeader() {
         <span className="wm">Cash<b>Orbit</b></span>
       </Link>
       <span className="sp" />
-      <button className="ib" onClick={() => openSheet(<CommandSheet />)} aria-label="Ask CashOrbit">
+      <button className="ib" onClick={openAssistant} aria-label="Ask CashOrbit">
         <Icon name="spark" />
       </button>
       <Link href="/list/over" className="ib" aria-label="Overdue alerts">

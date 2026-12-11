@@ -9,6 +9,7 @@ import { Icon } from './ui';
 import { InstallBanner, OfflineBanner } from './Pwa';
 import AuthScreen from './AuthScreen';
 import AppHeader from './AppHeader';
+import CommandSheet from './CommandSheet';
 import PullToRefresh from './PullToRefresh';
 
 function Tabs() {
@@ -51,6 +52,7 @@ function Inner({ children }: { children: ReactNode }) {
         <div id="scr" tabIndex={-1}>
           {status === 'loading' ? <div className="splash"><div className="orbitbox"><span className="glow" /><span className="ring" />{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/brand/mark.png" alt="CashOrbit" /></div><div className="wm2">Cash<b>Orbit</b></div><div className="bar"><i /></div></div> : status === 'signedout' ? <AuthScreen /> : (<><AppHeader />{children}</>)}
         </div>
+        {status === 'ready' && <CommandSheet />}
         {status === 'ready' && <PullToRefresh />}
         {status === 'ready' && <InstallBanner />}
         {status === 'ready' && path !== '/new' && <Tabs />}
